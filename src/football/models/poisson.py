@@ -2,6 +2,7 @@
 import numpy as np
 from scipy.optimize import minimize
 from scipy.stats import poisson
+import pandas as pd
 
 from football.models.base import MAX_GOALS, ScoreModel, check_matrix
 
@@ -29,8 +30,9 @@ def promoted_flags(history):
 
 
 class PoissonModel(ScoreModel):
-    def __init__(self, ridge=0.5):
+    def __init__(self, ridge=0.5, window_months=None):
         self.ridge = ridge
+        self.window_months = window_months
         self.teams = []
         self.index = {}
         self.home_adv = 0.0
@@ -39,9 +41,15 @@ class PoissonModel(ScoreModel):
         self.promo_att = 0.0
         self.promo_def = 0.0
 
-    def fit(self, history):
+    def fit(self, history, as_of):
         history = history.sort_values("match_date").reset_index(drop=True)
-        promo = promoted_flags(history)
+        promo = promoted_flags(history)  # flags use the full history
+
+        if self.window_months is not None:
+            dates = pd.to_datetime(history["match_date"])
+            cutoff = pd.Timestamp(as_of) - pd.DateOffset(months=self.window_months)
+            keep = (dates > cutoff) & (dates < pd.Timestamp(as_of))
+            history = history[keep].reset_index(drop=True)
 
         self.teams = sorted(set(history["home_team"]) | set(history["away_team"]))
         self.index = {t: i for i, t in enumerate(self.teams)}

@@ -9,16 +9,20 @@ class ScoreModel(ABC):
     """Any model that predicts a score probability matrix for a fixture."""
 
     @abstractmethod
-    def fit(self, history):
-        """Learn from matches played before the prediction date.
+    def fit(self, history, as_of):
+        """Learn from matches played before as_of.
 
-        history is a DataFrame of past matches, with at least the
-        matches table columns plus whatever extra features the model uses.
+        history is a DataFrame of past matches. Models must ignore anything
+        on or after as_of.
         """
 
     @abstractmethod
-    def predict_matrix(self, home_team, away_team, **features):
-        """Return a (MAX_GOALS+1) x (MAX_GOALS+1) numpy array.
+    def knows_team(self, team):
+        """True if the fitted model has data for this team."""
+
+    @abstractmethod
+    def predict_matrix(self, home_team, away_team, as_of):
+        """Return a (MAX_GOALS+1) x (MAX_GOALS+1) numpy array for a fixture on as_of.
 
         Element [i, j] is the probability that the home side scores i
         and the away side scores j. Entries must be non-negative.
@@ -42,3 +46,12 @@ def outcome_probs(m):
     draw = np.trace(m)
     away = np.triu(m, k=1).sum()    # away goals > home goals
     return home, draw, away
+
+
+def actual_outcome(home_goals, away_goals):
+    """'H', 'D' or 'A' from the final score."""
+    if home_goals > away_goals:
+        return "H"
+    if away_goals > home_goals:
+        return "A"
+    return "D"

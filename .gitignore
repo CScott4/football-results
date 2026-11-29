@@ -1,6 +1,8 @@
 .venv/
 data/
 __pycache__/
+src/football/__pycache__/
+src/football/models/__pycache__/
 *.pyc
 *.egg-info/
 build/
