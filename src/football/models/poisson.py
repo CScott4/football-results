@@ -30,11 +30,13 @@ def promoted_flags(history):
 
 
 class PoissonModel(ScoreModel):
-    def __init__(self, ridge=0.5, window_months=None):
+    def __init__(self, ridge=0.5, window_months=None, promo_gap=3):
         self.ridge = ridge
         self.window_months = window_months
+        self.promo_gap = promo_gap
         self.teams = []
         self.index = {}
+        self.promoted = {}
         self.home_adv = 0.0
         self.att = np.array([])
         self.dfn = np.array([])
@@ -43,7 +45,6 @@ class PoissonModel(ScoreModel):
 
     def fit(self, history, as_of):
         history = history.sort_values("match_date").reset_index(drop=True)
-        promo = promoted_flags(history)  # flags use the full history
 
         if self.window_months is not None:
             dates = pd.to_datetime(history["match_date"])
@@ -51,16 +52,18 @@ class PoissonModel(ScoreModel):
             keep = (dates > cutoff) & (dates < pd.Timestamp(as_of))
             history = history[keep].reset_index(drop=True)
 
+        games = pd.concat([history["home_team"], history["away_team"]]).value_counts()
+        limit = games.max() - self.promo_gap
+        self.promoted = {t: games[t] < limit for t in self.teams}
+
         self.teams = sorted(set(history["home_team"]) | set(history["away_team"]))
         self.index = {t: i for i, t in enumerate(self.teams)}
         n = len(self.teams)
 
         hi = history["home_team"].map(self.index).to_numpy()
         ai = history["away_team"].map(self.index).to_numpy()
-        hp = np.array([promo.get((s, t), False) for s, t in
-                       zip(history["season"], history["home_team"])], dtype=float)
-        ap = np.array([promo.get((s, t), False) for s, t in
-                       zip(history["season"], history["away_team"])], dtype=float)
+        hp = np.array([self.promoted.get(t, False) for t in history["home_team"]], dtype=float)
+        ap = np.array([self.promoted.get(t, False) for t in history["away_team"]], dtype=float)
         hg = history["home_goals"].to_numpy(dtype=float)
         ag = history["away_goals"].to_numpy(dtype=float)
 
