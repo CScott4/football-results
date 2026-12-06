@@ -92,6 +92,21 @@ class BacktestTests(unittest.TestCase):
         self.assertIn('class="heatmap"', report)
         self.assertIn("Away goals", report)
 
+    def test_html_report_only_includes_latest_12_months(self):
+        results = backtest(FixedModel, self.matches)
+        results = pd.concat([results, results.iloc[[0]]], ignore_index=True)
+        results["match_date"] = pd.to_datetime([
+            "2024-08-14", "2024-08-15", "2025-08-15"
+        ])
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = write_html_report(results, Path(temp_dir) / "report.html")
+            report = path.read_text(encoding="utf-8")
+
+        self.assertIn("2 matches from 2024-08-15 through 2025-08-15", report)
+        self.assertNotIn("2024-08-14", report)
+        self.assertIn("2024-08-15", report)
+        self.assertIn("2025-08-15", report)
+
     def test_html_report_rejects_empty_results(self):
         with self.assertRaises(ValueError):
             write_html_report(pd.DataFrame(), "report.html")

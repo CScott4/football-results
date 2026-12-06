@@ -15,7 +15,7 @@ def main():
     parser.add_argument("--database", default="data/football.db")
     parser.add_argument(
         "--report",
-        help="write a standalone HTML report with per-match summaries and scoreline heatmaps",
+        help="write a standalone HTML report with heatmaps for the latest 12 months of predictions",
     )
     args = parser.parse_args()
 

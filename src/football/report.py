@@ -4,12 +4,20 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 
 def write_html_report(results, output_path):
-    """Write a standalone HTML report with match summaries and score heatmaps."""
+    """Write a standalone HTML report for the latest 12 months of predictions."""
     if results.empty:
         raise ValueError("cannot create a report with no backtest results")
+
+    prediction_dates = pd.to_datetime(results["match_date"])
+    latest_date = prediction_dates.max()
+    if pd.isna(latest_date):
+        raise ValueError("backtest results have no valid prediction dates")
+    cutoff = latest_date - pd.DateOffset(years=1)
+    results = results.loc[prediction_dates >= cutoff]
 
     sections = []
     for row in results.itertuples(index=False):
@@ -79,7 +87,7 @@ def write_html_report(results, output_path):
 </head>
 <body>
   <h1>Football model backtest report</h1>
-  <p>{len(results)} matches. Predictions are normalized over the score range represented in each matrix.</p>
+  <p>{len(results)} matches from {cutoff:%Y-%m-%d} through {latest_date:%Y-%m-%d}. Predictions are normalized over the score range represented in each matrix.</p>
   {''.join(sections)}
 </body>
 </html>
