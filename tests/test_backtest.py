@@ -1,10 +1,14 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from football.backtest import backtest, summarize
 from football.models.base import MAX_GOALS, ScoreModel
+from football.report import write_html_report
 
 
 class FixedModel(ScoreModel):
@@ -72,6 +76,25 @@ class BacktestTests(unittest.TestCase):
         ))
         self.assertIn("scoreline_log_loss", summary)
         self.assertIn("outcome_brier_score", summary)
+        first = results.iloc[0]
+        self.assertAlmostEqual(first["home_expected_goals"], 0.75)
+        self.assertAlmostEqual(first["away_expected_goals"], 0.5)
+        self.assertEqual(len(json.loads(first["top_scorelines"])), 3)
+        self.assertEqual(len(json.loads(first["score_probability_matrix"])), MAX_GOALS + 1)
+
+    def test_html_report_contains_readable_summary_and_heatmap(self):
+        results = backtest(FixedModel, self.matches, from_date="2024-08-08")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = write_html_report(results, Path(temp_dir) / "reports" / "report.html")
+            report = path.read_text(encoding="utf-8")
+        self.assertIn("Expected goals:", report)
+        self.assertIn("Top scorelines:", report)
+        self.assertIn('class="heatmap"', report)
+        self.assertIn("Away goals", report)
+
+    def test_html_report_rejects_empty_results(self):
+        with self.assertRaises(ValueError):
+            write_html_report(pd.DataFrame(), "report.html")
 
     def test_empty_backtest_cannot_be_summarized(self):
         with self.assertRaises(ValueError):
