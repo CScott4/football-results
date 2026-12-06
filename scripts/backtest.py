@@ -1,0 +1,38 @@
+"""Run a chronological backtest of the Poisson model."""
+import argparse
+import sqlite3
+
+import pandas as pd
+
+from football.backtest import backtest, summarize
+from football.models.poisson import PoissonModel, promoted_flags
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--from-date", help="first date to include in the test set (YYYY-MM-DD)")
+    parser.add_argument("--database", default="data/football.db")
+    args = parser.parse_args()
+
+    with sqlite3.connect(args.database) as con:
+        matches = pd.read_sql("SELECT * FROM matches", con)
+
+    promoted = promoted_flags(matches)
+
+    def prediction_options(model, match, as_of):
+        return {
+            "promoted_home": promoted.get((match.season, match.home_team), False),
+            "promoted_away": promoted.get((match.season, match.away_team), False),
+        }
+
+    results = backtest(
+        lambda: PoissonModel(ridge=0.5, window_months=12),
+        matches,
+        from_date=args.from_date,
+        prediction_options=prediction_options,
+    )
+    print(summarize(results))
+
+
+if __name__ == "__main__":
+    main()

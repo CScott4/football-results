@@ -8,7 +8,7 @@ con = sqlite3.connect("data/football.db")
 history = pd.read_sql("SELECT * FROM matches", con)
 
 model = PoissonModel(ridge=0.5)
-model.fit(history)
+model.fit(history, as_of=pd.Timestamp.today())
 
 m = model.predict_matrix("Arsenal", "Chelsea")
 print(np.round(m[:4, :4], 3))

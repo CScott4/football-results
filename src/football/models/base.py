@@ -21,11 +21,12 @@ class ScoreModel(ABC):
         """True if the fitted model has data for this team."""
 
     @abstractmethod
-    def predict_matrix(self, home_team, away_team, as_of):
-        """Return a (MAX_GOALS+1) x (MAX_GOALS+1) numpy array for a fixture on as_of.
+    def predict_matrix(self, home_team, away_team, as_of=None):
+        """Return a (MAX_GOALS+1) x (MAX_GOALS+1) numpy array for a fixture.
 
         Element [i, j] is the probability that the home side scores i
-        and the away side scores j. Entries must be non-negative.
+        and the away side scores j. Entries must be non-negative. If as_of
+        is supplied, the fitted model must have been trained for that date.
         """
 
 

@@ -30,40 +30,52 @@ def promoted_flags(history):
 
 
 class PoissonModel(ScoreModel):
-    def __init__(self, ridge=0.5, window_months=None, promo_gap=3):
+    def __init__(self, ridge=0.5, window_months=None):
         self.ridge = ridge
         self.window_months = window_months
-        self.promo_gap = promo_gap
         self.teams = []
         self.index = {}
         self.promoted = {}
+        self.as_of = None
         self.home_adv = 0.0
         self.att = np.array([])
         self.dfn = np.array([])
         self.promo_att = 0.0
         self.promo_def = 0.0
 
+    def knows_team(self, team):
+        return team in self.index
+
     def fit(self, history, as_of):
-        history = history.sort_values("match_date").reset_index(drop=True)
+        as_of = pd.Timestamp(as_of)
+        history = history.copy()
+        dates = pd.to_datetime(history["match_date"])
+        history = history.loc[dates < as_of].copy()
+        history["_match_date"] = dates.loc[history.index]
+        promotion_history = history
 
         if self.window_months is not None:
-            dates = pd.to_datetime(history["match_date"])
-            cutoff = pd.Timestamp(as_of) - pd.DateOffset(months=self.window_months)
-            keep = (dates > cutoff) & (dates < pd.Timestamp(as_of))
-            history = history[keep].reset_index(drop=True)
+            cutoff = as_of - pd.DateOffset(months=self.window_months)
+            history = history.loc[history["_match_date"] > cutoff].copy()
 
-        games = pd.concat([history["home_team"], history["away_team"]]).value_counts()
-        limit = games.max() - self.promo_gap
-        self.promoted = {t: games[t] < limit for t in self.teams}
+        if history.empty:
+            raise ValueError(f"no matches before {as_of.date()} to fit the model")
 
+        self.promoted = promoted_flags(promotion_history)
         self.teams = sorted(set(history["home_team"]) | set(history["away_team"]))
         self.index = {t: i for i, t in enumerate(self.teams)}
         n = len(self.teams)
 
         hi = history["home_team"].map(self.index).to_numpy()
         ai = history["away_team"].map(self.index).to_numpy()
-        hp = np.array([self.promoted.get(t, False) for t in history["home_team"]], dtype=float)
-        ap = np.array([self.promoted.get(t, False) for t in history["away_team"]], dtype=float)
+        hp = np.array([
+            self.promoted.get((season, team), False)
+            for season, team in zip(history["season"], history["home_team"])
+        ], dtype=float)
+        ap = np.array([
+            self.promoted.get((season, team), False)
+            for season, team in zip(history["season"], history["away_team"])
+        ], dtype=float)
         hg = history["home_goals"].to_numpy(dtype=float)
         ag = history["away_goals"].to_numpy(dtype=float)
 
@@ -84,21 +96,27 @@ class PoissonModel(ScoreModel):
             raise RuntimeError(f"Poisson fit did not converge: {result.message}")
 
         self.home_adv, self.att, self.dfn, self.promo_att, self.promo_def = unpack(result.x)
+        self.as_of = as_of
 
-    def _strengths(self, team, promoted):
+    def _strengths(self, team):
         if team in self.index:
             i = self.index[team]
             return self.att[i], self.dfn[i]
-        if promoted:
-            return 0.0, 0.0  # never seen before: start at league average
-        raise KeyError(
-            f"{team!r} is not in the training data. Check the name, or pass "
-            f"promoted=True if the team is newly promoted."
-        )
+        # Unseen teams have no historical strength estimate yet.
+        return 0.0, 0.0
 
-    def predict_matrix(self, home_team, away_team, promoted_home=False, promoted_away=False):
-        att_h, dfn_h = self._strengths(home_team, promoted_home)
-        att_a, dfn_a = self._strengths(away_team, promoted_away)
+    def predict_matrix(
+        self, home_team, away_team, as_of=None, promoted_home=False, promoted_away=False
+    ):
+        if self.as_of is None:
+            raise RuntimeError("fit the model before requesting predictions")
+        if as_of is not None and pd.Timestamp(as_of) != self.as_of:
+            raise ValueError(
+                f"model was fitted for {self.as_of.date()}, not {pd.Timestamp(as_of).date()}"
+            )
+
+        att_h, dfn_h = self._strengths(home_team)
+        att_a, dfn_a = self._strengths(away_team)
         ph, pa_flag = float(promoted_home), float(promoted_away)
 
         lam_home = np.exp(self.home_adv + att_h + self.promo_att * ph
