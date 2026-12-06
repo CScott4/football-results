@@ -1,0 +1,100 @@
+import unittest
+
+import numpy as np
+import pandas as pd
+
+from football.backtest import backtest, summarize
+from football.models.base import MAX_GOALS, ScoreModel
+
+
+class FixedModel(ScoreModel):
+    def fit(self, history, as_of):
+        self.as_of = pd.Timestamp(as_of)
+        self.history = history
+
+    def knows_team(self, team):
+        return True
+
+    def predict_matrix(self, home_team, away_team, as_of=None):
+        self.asserted_as_of = as_of
+        matrix = np.zeros((MAX_GOALS + 1, MAX_GOALS + 1))
+        matrix[1, 0] = 0.5
+        matrix[1, 1] = 0.25
+        matrix[0, 1] = 0.25
+        return matrix
+
+
+class ModelWithOptions(FixedModel):
+    def predict_matrix(self, home_team, away_team, as_of=None, promoted_home=False):
+        self.promoted_home = promoted_home
+        return super().predict_matrix(home_team, away_team, as_of)
+
+
+class BacktestTests(unittest.TestCase):
+    def setUp(self):
+        self.matches = pd.DataFrame([
+            ("2024-08-01", "2024/25", "A", "B", 1, 0),
+            ("2024-08-08", "2024/25", "B", "A", 0, 0),
+            ("2024-08-15", "2024/25", "A", "B", 2, 1),
+        ], columns=[
+            "match_date", "season", "home_team", "away_team", "home_goals", "away_goals"
+        ])
+
+    def test_only_earlier_dates_are_used_for_each_fit(self):
+        fitted_history = []
+
+        def factory():
+            model = FixedModel()
+            original_fit = model.fit
+
+            def record_fit(history, as_of):
+                fitted_history.append((history.copy(), pd.Timestamp(as_of)))
+                original_fit(history, as_of)
+
+            model.fit = record_fit
+            return model
+
+        results = backtest(factory, self.matches, from_date="2024-08-08")
+        self.assertEqual(len(results), 2)
+        self.assertEqual(len(fitted_history), 2)
+        for history, as_of in fitted_history:
+            self.assertTrue((pd.to_datetime(history["match_date"]) < as_of).all())
+
+    def test_summary_reports_scores(self):
+        results = backtest(FixedModel, self.matches, from_date="2024-08-08")
+        summary = summarize(results)
+        self.assertEqual(summary["matches"], 2)
+        self.assertTrue(np.allclose(
+            results["home_win_probability"]
+            + results["draw_probability"]
+            + results["away_win_probability"],
+            1.0,
+        ))
+        self.assertIn("scoreline_log_loss", summary)
+        self.assertIn("outcome_brier_score", summary)
+
+    def test_empty_backtest_cannot_be_summarized(self):
+        with self.assertRaises(ValueError):
+            summarize(pd.DataFrame())
+
+    def test_prediction_options_are_forwarded_to_model(self):
+        models = []
+
+        def factory():
+            model = ModelWithOptions()
+            models.append(model)
+            return model
+
+        backtest(
+            factory,
+            self.matches,
+            from_date="2024-08-08",
+            prediction_options=lambda model, match, as_of: {
+                "promoted_home": match.home_team == "B"
+            },
+        )
+        self.assertTrue(models[0].promoted_home)
+
+
+if __name__ == "__main__":
+    unittest.main()
