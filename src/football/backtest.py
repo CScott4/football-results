@@ -1,4 +1,6 @@
 """Chronological backtesting helpers for scoreline probability models."""
+import json
+
 import numpy as np
 import pandas as pd
 
@@ -11,15 +13,25 @@ from football.models.base import (
 )
 
 
-def backtest(model_factory, matches, from_date=None, prediction_options=None):
+def backtest(
+    model_factory,
+    matches,
+    from_date=None,
+    prediction_options=None,
+    top_n_scorelines=3,
+):
     """Fit a fresh model before each match date and score that day's fixtures.
 
     ``model_factory`` must return a new ``ScoreModel`` instance. Fixtures on
     the same date are predicted from the same pre-match history. An optional
     ``prediction_options`` callback can supply model-specific prediction
     keywords for a fixture. Scores are evaluated conditional on the scoreline
-    matrix's represented goal range.
+    matrix's represented goal range. The full normalized matrix and the most
+    likely scorelines are included in each result row.
     """
+    if not isinstance(top_n_scorelines, (int, np.integer)) or top_n_scorelines < 1:
+        raise ValueError("top_n_scorelines must be a positive integer")
+
     required = {
         "match_date", "season", "home_team", "away_team", "home_goals", "away_goals"
     }
@@ -54,6 +66,21 @@ def backtest(model_factory, matches, from_date=None, prediction_options=None):
                 raise ValueError("model returned a matrix with no finite probability mass")
             matrix = matrix / matrix_mass
             home_win, draw, away_win = outcome_probs(matrix)
+            goals = np.arange(matrix.shape[0])
+            home_goal_probs = matrix.sum(axis=1)
+            away_goal_probs = matrix.sum(axis=0)
+            positive_indices = np.flatnonzero(matrix)
+            top_indices = positive_indices[
+                np.argsort(matrix.flat[positive_indices])[::-1][:top_n_scorelines]
+            ]
+            top_scorelines = [
+                {
+                    "home_goals": int(index // matrix.shape[1]),
+                    "away_goals": int(index % matrix.shape[1]),
+                    "probability": float(matrix.flat[index]),
+                }
+                for index in top_indices
+            ]
             home_goals, away_goals = int(match.home_goals), int(match.away_goals)
             scoreline_probability = (
                 float(matrix[home_goals, away_goals])
@@ -77,6 +104,10 @@ def backtest(model_factory, matches, from_date=None, prediction_options=None):
                 "home_win_probability": home_win,
                 "draw_probability": draw,
                 "away_win_probability": away_win,
+                "home_expected_goals": float(np.dot(goals, home_goal_probs)),
+                "away_expected_goals": float(np.dot(goals, away_goal_probs)),
+                "top_scorelines": json.dumps(top_scorelines),
+                "score_probability_matrix": json.dumps(matrix.tolist()),
                 "scoreline_probability": scoreline_probability,
                 "scoreline_log_loss": -np.log(max(scoreline_probability, 1e-15)),
                 "outcome_brier_score": brier,
