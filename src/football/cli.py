@@ -273,7 +273,9 @@ def build_parser():
 
     compare_parser = commands.add_parser("compare", help="compare models on the same fixtures")
     compare_parser.add_argument(
-        "--models", required=True, help="comma-separated model names, e.g. poisson,league-average"
+        "--models",
+        required=True,
+        help="comma-separated model names, e.g. poisson,dixon-coles",
     )
     compare_parser.add_argument(
         "--model-option",
@@ -314,7 +316,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         args.handler(args)
-    except (ValueError, KeyError, sqlite3.Error) as exc:
+    except (ValueError, KeyError, RuntimeError, sqlite3.Error) as exc:
         parser.exit(2, f"{parser.prog}: error: {exc}\n")
 
 

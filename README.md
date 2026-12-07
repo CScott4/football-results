@@ -34,7 +34,7 @@ football backtest --model poisson --from-date 2015-08-01 `
   --report reports\poisson.html --results results\poisson.csv
 
 # Compare models on the same fixtures, with a summary and one report per model
-football compare --models poisson,league-average --from-date 2015-08-01 `
+football compare --models poisson,dixon-coles,league-average --from-date 2015-08-01 `
   --summary results\comparison.csv --results results\fixtures.csv `
   --report-dir reports
 

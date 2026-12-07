@@ -32,8 +32,9 @@ class CliTests(unittest.TestCase):
             self.matches.to_sql("matches", connection, index=False)
             connection.commit()
 
-    def test_registry_lists_poisson_and_league_average(self):
+    def test_registry_lists_all_built_in_models(self):
         self.assertIn("poisson", MODEL_REGISTRY)
+        self.assertIn("dixon-coles", MODEL_REGISTRY)
         self.assertIn("league-average", MODEL_REGISTRY)
         self.assertIsInstance(create_model("league-average"), LeagueAverageModel)
         self.assertEqual(
@@ -60,7 +61,7 @@ class CliTests(unittest.TestCase):
             with contextlib.redirect_stdout(stdout):
                 main([
                     "compare",
-                    "--models", "poisson,league-average",
+                    "--models", "poisson,dixon-coles,league-average",
                     "--database", str(database),
                     "--from-date", "2024-08-15",
                     "--results", str(root / "results.csv"),
@@ -71,15 +72,19 @@ class CliTests(unittest.TestCase):
             summary = pd.read_csv(root / "summary.csv")
             results = pd.read_csv(root / "results.csv")
             metadata = json.loads((root / "results.json").read_text(encoding="utf-8"))
-            self.assertEqual(set(summary["model"]), {"poisson", "league-average"})
-            self.assertEqual(set(results["model"]), {"poisson", "league-average"})
+            expected_models = {"poisson", "dixon-coles", "league-average"}
+            self.assertEqual(set(summary["model"]), expected_models)
+            self.assertEqual(set(results["model"]), expected_models)
             self.assertNotIn("score_probability_matrix", results.columns)
-            self.assertEqual(metadata["models"], ["poisson", "league-average"])
+            self.assertEqual(
+                metadata["models"], ["poisson", "dixon-coles", "league-average"]
+            )
             self.assertEqual(metadata["model_options"]["poisson"]["ridge"], 0.5)
             self.assertEqual(
                 metadata["model_options"]["poisson"]["window_months"], 12
             )
             self.assertTrue((root / "reports" / "poisson.html").exists())
+            self.assertTrue((root / "reports" / "dixon-coles.html").exists())
             self.assertTrue((root / "reports" / "league-average.html").exists())
             self.assertIn("outcome_brier_score", stdout.getvalue())
 
