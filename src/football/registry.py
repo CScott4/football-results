@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, Mapping, Optional
 
 from football.models.base import ScoreModel
+from football.models.dixon_coles import DixonColesModel, DEFAULT_DECAY_RATE
 from football.models.league_average import LeagueAverageModel
 from football.models.poisson import PoissonModel
 
@@ -88,6 +89,14 @@ def _league_average_factory(options):
     return LeagueAverageModel()
 
 
+def _dixon_coles_factory(options):
+    allowed = {"decay_rate"}
+    unknown = set(options) - allowed
+    if unknown:
+        raise ValueError(f"unsupported Dixon-Coles options: {', '.join(sorted(unknown))}")
+    return DixonColesModel(**options)
+
+
 def _poisson_prediction_options(model, match, as_of):
     return {
         "promoted_home": model.promoted.get((match.season, match.home_team), False),
@@ -101,6 +110,12 @@ register_model(
     _poisson_factory,
     _poisson_prediction_options,
     default_options={"ridge": 0.5, "window_months": 12},
+)
+register_model(
+    "dixon-coles",
+    "Attack/defence Poisson model with low-score correction and exponential time decay.",
+    _dixon_coles_factory,
+    default_options={"decay_rate": DEFAULT_DECAY_RATE},
 )
 register_model(
     "league-average",

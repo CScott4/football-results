@@ -12,6 +12,9 @@ football models
 Lists registered models. The built-ins are:
 
 - `poisson`: team attack/defence strengths, home advantage, promotion effects.
+- `dixon-coles`: attack/defence strengths, a low-score dependence adjustment, and
+  exponential weighting of older results (paper default decay rate `0.0065` per
+  half-week).
 - `league-average`: simple baseline using average home and away goals.
 
 ```powershell
@@ -24,7 +27,7 @@ contains the latest 12 months of predictions ending on the last prediction
 date, while metrics and results cover the full selected test range.
 
 ```powershell
-football compare --models poisson,league-average --from-date 2015-08-01 `
+football compare --models poisson,dixon-coles,league-average --from-date 2015-08-01 `
   --summary results\comparison.csv --results results\fixtures.csv `
   --report-dir reports
 ```
@@ -32,6 +35,10 @@ football compare --models poisson,league-average --from-date 2015-08-01 `
 Runs models against the same dates and fixtures and prints comparable
 scoreline log loss and outcome Brier scores. The optional report directory
 receives one recent-predictions HTML report per model.
+
+For both metrics, lower is better. Scoreline log loss evaluates the
+probability assigned to the exact final score; outcome Brier score evaluates
+the home-win/draw/away-win probabilities.
 
 ```powershell
 football predict --home-team Arsenal --away-team Chelsea --date 2026-12-10
@@ -56,11 +63,15 @@ home/draw/away probabilities, and the most likely scorelines.
 - `--summary PATH.csv`: in `compare`, export the compact model metrics table.
 - `--model-option KEY=VALUE`: repeat to configure a model. Values are parsed as
   JSON when possible, so use `ridge=0.3`, `window_months=18`, or
-  `window_months=null`. For example:
+  `window_months=null`. For Dixon-Coles, `decay_rate` is measured per half-week
+  and defaults to the paper's selected `0.0065`. For example:
 
   ```powershell
   football backtest --model poisson --model-option ridge=0.3 `
     --model-option window_months=18 --from-date 2015-08-01
+
+  football backtest --model dixon-coles --model-option decay_rate=0.0065 `
+    --from-date 2015-08-01
   ```
 
 - `--season LABEL`: in `predict`, season label such as `2026/27`.
@@ -71,6 +82,8 @@ home/draw/away probabilities, and the most likely scorelines.
 Model probabilities are normalized over the model's represented scoreline
 matrix (currently 0-10 goals per team). Backtests always train strictly before
 the fixture date; fixtures on the same date share the same fitted model.
+The Dixon-Coles decay setting uses the paper's reported value; re-estimating it
+for this dataset would be a separate model-selection experiment.
 
 ## Adding a model
 
