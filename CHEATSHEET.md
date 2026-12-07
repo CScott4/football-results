@@ -35,6 +35,9 @@ football compare --models poisson,dixon-coles,league-average --from-date 2015-08
 Runs models against the same dates and fixtures and prints comparable
 scoreline log loss and outcome Brier scores. The optional report directory
 receives one recent-predictions HTML report per model.
+In an interactive terminal, a progress bar advances by prediction date for
+each model. Progress is written to stderr and is omitted when output is
+redirected.
 
 For both metrics, lower is better. Scoreline log loss evaluates the
 probability assigned to the exact final score; outcome Brier score evaluates

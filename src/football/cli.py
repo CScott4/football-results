@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import sys
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -88,6 +90,31 @@ def _safe_model_name(name):
     return re.sub(r"[^a-zA-Z0-9_-]+", "-", name).strip("-").lower()
 
 
+def _terminal_progress(label):
+    if not sys.stderr.isatty():
+        return None
+
+    started = time.perf_counter()
+
+    def update(completed, total, as_of, status):
+        width = 24
+        fraction = completed / total if total else 1.0
+        filled = int(width * fraction)
+        bar = "#" * filled + "-" * (width - filled)
+        elapsed = time.perf_counter() - started
+        date = pd.Timestamp(as_of).date()
+        line = (
+            f"\r{label:<14} [{bar}] {completed:>4}/{total:<4} "
+            f"{fraction:>6.1%} | {date} | {status} | {elapsed:.1f}s"
+        )
+        sys.stderr.write(line)
+        if completed == total and status != "fitting":
+            sys.stderr.write("\n")
+        sys.stderr.flush()
+
+    return update
+
+
 def _save_results(results, output_path, metadata, include_matrices=False):
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -126,6 +153,7 @@ def _run_backtest(name, options, matches, from_date):
         prediction_options=lambda model, match, as_of: _prediction_options(
             definition, model, match, as_of
         ),
+        progress_callback=_terminal_progress(name),
     )
     results.insert(0, "model", name)
     return results

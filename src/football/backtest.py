@@ -19,6 +19,7 @@ def backtest(
     from_date=None,
     prediction_options=None,
     top_n_scorelines=3,
+    progress_callback=None,
 ):
     """Fit a fresh model before each match date and score that day's fixtures.
 
@@ -27,7 +28,9 @@ def backtest(
     ``prediction_options`` callback can supply model-specific prediction
     keywords for a fixture. Scores are evaluated conditional on the scoreline
     matrix's represented goal range. The full normalized matrix and the most
-    likely scorelines are included in each result row.
+    likely scorelines are included in each result row. The optional
+    ``progress_callback`` receives ``(completed_dates, total_dates, date,
+    status)`` before and after each prediction date.
     """
     if not isinstance(top_n_scorelines, (int, np.integer)) or top_n_scorelines < 1:
         raise ValueError("top_n_scorelines must be a positive integer")
@@ -45,10 +48,16 @@ def backtest(
         data = data.loc[data["match_date"] >= pd.Timestamp(from_date)]
 
     results = []
-    for as_of in sorted(data["match_date"].unique()):
+    prediction_dates = sorted(data["match_date"].unique())
+    total_dates = len(prediction_dates)
+    for date_index, as_of in enumerate(prediction_dates):
+        if progress_callback:
+            progress_callback(date_index, total_dates, as_of, "fitting")
         test_matches = data.loc[data["match_date"] == as_of]
         history = matches.loc[pd.to_datetime(matches["match_date"]) < as_of].copy()
         if history.empty:
+            if progress_callback:
+                progress_callback(date_index + 1, total_dates, as_of, "skipped: no history")
             continue
 
         model = model_factory()
@@ -112,6 +121,9 @@ def backtest(
                 "scoreline_log_loss": -np.log(max(scoreline_probability, 1e-15)),
                 "outcome_brier_score": brier,
             })
+
+        if progress_callback:
+            progress_callback(date_index + 1, total_dates, as_of, "complete")
 
     return pd.DataFrame(results)
 

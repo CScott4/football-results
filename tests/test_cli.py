@@ -6,10 +6,11 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 
-from football.cli import main
+from football.cli import _terminal_progress, main
 from football.models.league_average import LeagueAverageModel
 from football.registry import MODEL_REGISTRY, create_model, resolve_model_options
 
@@ -107,6 +108,23 @@ class CliTests(unittest.TestCase):
             self.assertIn("Expected goals:", output)
             self.assertIn("Home win", output)
             self.assertIn("Most likely scorelines:", output)
+
+    def test_terminal_progress_bar_updates_and_finishes_line(self):
+        stderr = io.StringIO()
+        stderr.isatty = lambda: True
+        with patch("football.cli.sys.stderr", stderr), patch(
+            "football.cli.time.perf_counter", side_effect=[10.0, 10.5, 11.0, 11.5]
+        ):
+            progress = _terminal_progress("dixon-coles")
+            progress(0, 2, "2024-08-01", "fitting")
+            progress(1, 2, "2024-08-08", "complete")
+            progress(2, 2, "2024-08-15", "complete")
+
+        output = stderr.getvalue()
+        self.assertIn("dixon-coles", output)
+        self.assertIn("50.0%", output)
+        self.assertIn("2024-08-08", output)
+        self.assertTrue(output.endswith("\n"))
 
 
 if __name__ == "__main__":
