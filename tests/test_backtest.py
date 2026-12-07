@@ -64,6 +64,24 @@ class BacktestTests(unittest.TestCase):
         for history, as_of in fitted_history:
             self.assertTrue((pd.to_datetime(history["match_date"]) < as_of).all())
 
+    def test_progress_callback_reports_date_start_completion_and_skip(self):
+        events = []
+        results = backtest(
+            FixedModel,
+            self.matches,
+            progress_callback=lambda completed, total, as_of, status: events.append(
+                (completed, total, pd.Timestamp(as_of), status)
+            ),
+        )
+
+        self.assertEqual(len(results), 2)
+        self.assertEqual(events[0][0:2], (0, 3))
+        self.assertEqual(events[0][3], "fitting")
+        self.assertEqual(events[1][0:2], (1, 3))
+        self.assertEqual(events[1][3], "skipped: no history")
+        self.assertEqual(events[-1][0:2], (3, 3))
+        self.assertEqual(events[-1][3], "complete")
+
     def test_summary_reports_scores(self):
         results = backtest(FixedModel, self.matches, from_date="2024-08-08")
         summary = summarize(results)
