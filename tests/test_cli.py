@@ -65,6 +65,7 @@ class CliTests(unittest.TestCase):
                     "--models", "poisson,dixon-coles,league-average",
                     "--database", str(database),
                     "--from-date", "2024-08-15",
+                    "--refit-months", "1",
                     "--results", str(root / "results.csv"),
                     "--summary", str(root / "summary.csv"),
                     "--report-dir", str(root / "reports"),
@@ -84,6 +85,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(
                 metadata["model_options"]["poisson"]["window_months"], 12
             )
+            self.assertEqual(metadata["refit_months"], 1)
             self.assertTrue((root / "reports" / "poisson.html").exists())
             self.assertTrue((root / "reports" / "dixon-coles.html").exists())
             self.assertTrue((root / "reports" / "league-average.html").exists())

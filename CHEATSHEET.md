@@ -28,6 +28,19 @@ date, while metrics and results cover the full selected test range.
 During Dixon-Coles backtests, each date's fit is initialized from the preceding
 date's fitted parameters; it still refits on that date's available history.
 
+For a faster exploratory run, use `--refit-months 1`:
+
+```powershell
+football backtest --model dixon-coles --from-date 2015-08-01 `
+  --refit-months 1 --report reports\dixon-coles.html
+```
+
+This fits on the first fixture date in each calendar month, using only matches
+before that date, then reuses those parameters for the month's remaining
+fixtures. This reduces fitting time but means later predictions that month use
+older parameters. Omit the option for the exact per-date refit. The same option
+on `compare` applies one shared cadence to every selected model.
+
 ```powershell
 football compare --models poisson,dixon-coles,league-average --from-date 2015-08-01 `
   --summary results\comparison.csv --results results\fixtures.csv `
@@ -58,6 +71,9 @@ home/draw/away probabilities, and the most likely scorelines.
 
 - `--database PATH`: SQLite database (default `data/football.db`).
 - `--from-date YYYY-MM-DD`: first backtest prediction date, inclusive.
+- `--refit-months N`: reuse each fit for N calendar months instead of fitting
+  for every prediction date; for example, `1` refits monthly. Defaults to exact
+  per-date refitting.
 - `--report PATH`: write one standalone HTML report, capped at the latest year.
 - `--report-dir PATH`: in `compare`, write one HTML report per model.
 - `--results PATH.csv`: export per-match results. A matching `.json` sidecar
