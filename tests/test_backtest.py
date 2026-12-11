@@ -34,6 +34,11 @@ class ModelWithOptions(FixedModel):
         return super().predict_matrix(home_team, away_team, as_of)
 
 
+class WarmStartModel(FixedModel):
+    def warm_start_from(self, previous_model):
+        self.previous_model = previous_model
+
+
 class BacktestTests(unittest.TestCase):
     def setUp(self):
         self.matches = pd.DataFrame([
@@ -63,6 +68,19 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(len(fitted_history), 2)
         for history, as_of in fitted_history:
             self.assertTrue((pd.to_datetime(history["match_date"]) < as_of).all())
+
+    def test_next_fit_can_warm_start_from_previous_date_model(self):
+        models = []
+
+        def factory():
+            model = WarmStartModel()
+            models.append(model)
+            return model
+
+        backtest(factory, self.matches, from_date="2024-08-08")
+
+        self.assertEqual(len(models), 2)
+        self.assertIs(models[1].previous_model, models[0])
 
     def test_progress_callback_reports_date_start_completion_and_skip(self):
         events = []

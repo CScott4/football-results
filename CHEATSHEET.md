@@ -25,6 +25,8 @@ football backtest --model poisson --from-date 2015-08-01 `
 Fits before each match date, then predicts that date's fixtures. The report
 contains the latest 12 months of predictions ending on the last prediction
 date, while metrics and results cover the full selected test range.
+During Dixon-Coles backtests, each date's fit is initialized from the preceding
+date's fitted parameters; it still refits on that date's available history.
 
 ```powershell
 football compare --models poisson,dixon-coles,league-average --from-date 2015-08-01 `

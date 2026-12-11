@@ -77,6 +77,7 @@ class DixonColesModel(ScoreModel):
         self.home_advantage = 0.0
         self.rho = 0.0
         self.as_of = None
+        self._warm_start = None
 
     def knows_team(self, team):
         return team in self.index
@@ -99,12 +100,44 @@ class DixonColesModel(ScoreModel):
         return lower, upper
 
     @staticmethod
+    def _rho_bounds_from_parameters(home_advantage, attack, defence):
+        attack_min, attack_max = float(attack.min()), float(attack.max())
+        defence_min, defence_max = float(defence.min()), float(defence.max())
+        log_rate_extremes = (
+            home_advantage + attack_min + defence_min,
+            home_advantage + attack_max + defence_max,
+            attack_min + defence_min,
+            attack_max + defence_max,
+        )
+        if any(abs(value) > 20 for value in log_rate_extremes):
+            return None
+
+        maximum_rate = float(np.exp(max(log_rate_extremes)))
+        maximum_product = float(
+            np.exp(home_advantage + 2 * np.max(attack + defence))
+        )
+        lower = -1.0 / maximum_rate
+        upper = min(1.0, 1.0 / maximum_product)
+        return lower, upper
+
+    @staticmethod
     def _rates(home_advantage, attack, defence, home_indices, away_indices):
         log_home = home_advantage + attack[home_indices] + defence[away_indices]
         log_away = attack[away_indices] + defence[home_indices]
         if np.any(np.abs(log_home) > 20) or np.any(np.abs(log_away) > 20):
             return None, None
         return np.exp(log_home), np.exp(log_away)
+
+    def warm_start_from(self, previous_model):
+        if not isinstance(previous_model, DixonColesModel) or previous_model.as_of is None:
+            return
+        self._warm_start = (
+            tuple(previous_model.teams),
+            previous_model.home_advantage,
+            previous_model.attack.copy(),
+            previous_model.defence.copy(),
+            previous_model.rho,
+        )
 
     def fit(self, history, as_of):
         as_of = pd.Timestamp(as_of)
@@ -145,22 +178,15 @@ class DixonColesModel(ScoreModel):
             if lam_home is None:
                 return 1e100
 
-            # Bound rho so all four adjusted low-score probabilities stay positive
-            # for every pairing among the fitted teams.
-            team_ids = np.arange(team_count)
-            all_home_indices, all_away_indices = np.meshgrid(
-                team_ids, team_ids, indexing="ij"
-            )
-            all_home_rates, all_away_rates = self._rates(
+            # Bound rho for every possible pairing without building a team-pair grid.
+            bounds = self._rho_bounds_from_parameters(
                 home_advantage,
                 attack,
                 defence,
-                all_home_indices.ravel(),
-                all_away_indices.ravel(),
             )
-            if all_home_rates is None:
+            if bounds is None:
                 return 1e100
-            lower, upper = self._rho_bounds(all_home_rates, all_away_rates)
+            lower, upper = bounds
             rho = lower + (upper - lower) * expit(raw_rho)
 
             tau = dixon_coles_tau(
@@ -181,19 +207,51 @@ class DixonColesModel(ScoreModel):
         initial = np.zeros(2 * team_count + 1, dtype=float)
         initial[0] = np.log(average_home / average_away)
         initial[team_count:2 * team_count] = np.log(average_away)
-        team_ids = np.arange(team_count)
-        all_home_indices, all_away_indices = np.meshgrid(
-            team_ids, team_ids, indexing="ij"
+        cold_bounds = self._rho_bounds_from_parameters(
+            initial[0], np.zeros(team_count), initial[team_count:2 * team_count]
         )
-        initial_home_rates, initial_away_rates = self._rates(
-            initial[0],
-            np.zeros(team_count),
-            initial[team_count:2 * team_count],
-            all_home_indices.ravel(),
-            all_away_indices.ravel(),
-        )
-        lower, upper = self._rho_bounds(initial_home_rates, initial_away_rates)
+        if cold_bounds is None:
+            raise RuntimeError("could not initialize Dixon-Coles rho bounds")
+        lower, upper = cold_bounds
         initial[-1] = logit(-lower / (upper - lower))
+
+        warm_start = self._warm_start
+        self._warm_start = None
+        if warm_start is not None:
+            (
+                previous_teams,
+                previous_home_advantage,
+                previous_attack,
+                previous_defence,
+                previous_rho,
+            ) = warm_start
+            previous_index = {
+                team: index for index, team in enumerate(previous_teams)
+            }
+            attack = np.array([
+                previous_attack[previous_index[team]] if team in previous_index else 0.0
+                for team in self.teams
+            ])
+            attack -= attack.mean()
+            defence = np.array([
+                previous_defence[previous_index[team]]
+                if team in previous_index else np.log(average_away)
+                for team in self.teams
+            ])
+            warm_initial = initial.copy()
+            warm_initial[0] = previous_home_advantage
+            warm_initial[1:team_count] = attack[:-1]
+            warm_initial[team_count:2 * team_count] = defence
+            bounds = self._rho_bounds_from_parameters(
+                warm_initial[0], attack, defence
+            )
+            if bounds is not None:
+                lower, upper = bounds
+                rho_fraction = (previous_rho - lower) / (upper - lower)
+                rho_fraction = float(np.clip(rho_fraction, 1e-12, 1 - 1e-12))
+                warm_initial[-1] = logit(rho_fraction)
+                initial = warm_initial
+
         max_iterations = 3000
         result = minimize(
             negative_log_likelihood,
@@ -211,18 +269,14 @@ class DixonColesModel(ScoreModel):
         self.home_advantage, self.attack, self.defence, raw_rho = self._unpack(
             result.x, team_count
         )
-        team_ids = np.arange(team_count)
-        all_home_indices, all_away_indices = np.meshgrid(
-            team_ids, team_ids, indexing="ij"
-        )
-        all_home_rates, all_away_rates = self._rates(
+        bounds = self._rho_bounds_from_parameters(
             self.home_advantage,
             self.attack,
             self.defence,
-            all_home_indices.ravel(),
-            all_away_indices.ravel(),
         )
-        lower, upper = self._rho_bounds(all_home_rates, all_away_rates)
+        if bounds is None:
+            raise RuntimeError("could not compute Dixon-Coles rho bounds after fitting")
+        lower, upper = bounds
         self.rho = float(lower + (upper - lower) * expit(raw_rho))
         self.as_of = as_of
 

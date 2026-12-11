@@ -8,6 +8,10 @@ MAX_GOALS = 10  # the grid covers 0..10 goals for each side
 class ScoreModel(ABC):
     """Any model that predicts a score probability matrix for a fixture."""
 
+    def warm_start_from(self, previous_model):
+        """Optionally use a prior date's fit to initialize this model's fit."""
+        return None
+
     @abstractmethod
     def fit(self, history, as_of):
         """Learn from matches played before as_of.
