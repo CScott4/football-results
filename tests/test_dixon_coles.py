@@ -98,6 +98,53 @@ class DixonColesTests(unittest.TestCase):
             options["maxiter"] * (parameter_count + 1),
         )
 
+    def test_analytic_rho_bounds_match_all_pair_rates(self):
+        home_advantage = 0.12
+        attack = np.array([-0.2, 0.05, 0.15])
+        defence = np.array([0.1, -0.15, 0.05])
+        model = DixonColesModel()
+        team_ids = np.arange(len(attack))
+        home_indices, away_indices = np.meshgrid(
+            team_ids, team_ids, indexing="ij"
+        )
+        home_rates, away_rates = model._rates(
+            home_advantage,
+            attack,
+            defence,
+            home_indices.ravel(),
+            away_indices.ravel(),
+        )
+
+        expected = model._rho_bounds(home_rates, away_rates)
+        actual = model._rho_bounds_from_parameters(
+            home_advantage, attack, defence
+        )
+        np.testing.assert_allclose(actual, expected)
+
+    def test_fit_uses_previous_date_parameters_as_warm_start(self):
+        previous = DixonColesModel()
+        previous.fit(self.history, "2023-09-01")
+        model = DixonColesModel()
+        model.warm_start_from(previous)
+        captured_initial = []
+
+        def capture_initial(*args, **kwargs):
+            captured_initial.append(args[1].copy())
+            return minimize(*args, **kwargs)
+
+        with patch(
+            "football.models.dixon_coles.minimize", side_effect=capture_initial
+        ):
+            model.fit(self.history, "2023-09-10")
+
+        initial = captured_initial[0]
+        team_count = len(previous.teams)
+        self.assertAlmostEqual(initial[0], previous.home_advantage)
+        np.testing.assert_allclose(initial[1:team_count], previous.attack[:-1])
+        np.testing.assert_allclose(
+            initial[team_count:2 * team_count], previous.defence
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

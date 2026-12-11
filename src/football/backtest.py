@@ -30,7 +30,8 @@ def backtest(
     matrix's represented goal range. The full normalized matrix and the most
     likely scorelines are included in each result row. The optional
     ``progress_callback`` receives ``(completed_dates, total_dates, date,
-    status)`` before and after each prediction date.
+    status)`` before and after each prediction date. Each new model is also
+    offered the previous date's fitted model through ``warm_start_from``.
     """
     if not isinstance(top_n_scorelines, (int, np.integer)) or top_n_scorelines < 1:
         raise ValueError("top_n_scorelines must be a positive integer")
@@ -50,6 +51,7 @@ def backtest(
     results = []
     prediction_dates = sorted(data["match_date"].unique())
     total_dates = len(prediction_dates)
+    previous_model = None
     for date_index, as_of in enumerate(prediction_dates):
         if progress_callback:
             progress_callback(date_index, total_dates, as_of, "fitting")
@@ -63,7 +65,10 @@ def backtest(
         model = model_factory()
         if not isinstance(model, ScoreModel):
             raise TypeError("model_factory must return a ScoreModel")
+        if previous_model is not None:
+            model.warm_start_from(previous_model)
         model.fit(history, as_of)
+        previous_model = model
 
         for match in test_matches.itertuples(index=False):
             options = prediction_options(model, match, as_of) if prediction_options else {}
