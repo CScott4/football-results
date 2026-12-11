@@ -194,11 +194,16 @@ class DixonColesModel(ScoreModel):
         )
         lower, upper = self._rho_bounds(initial_home_rates, initial_away_rates)
         initial[-1] = logit(-lower / (upper - lower))
+        max_iterations = 3000
         result = minimize(
             negative_log_likelihood,
             initial,
             method="L-BFGS-B",
-            options={"maxiter": 3000, "ftol": 1e-11},
+            options={
+                "maxiter": max_iterations,
+                "maxfun": (max_iterations + 1) * (initial.size + 1),
+                "ftol": 1e-11,
+            },
         )
         if not result.success or not np.isfinite(result.fun):
             raise RuntimeError(f"Dixon-Coles fit did not converge: {result.message}")

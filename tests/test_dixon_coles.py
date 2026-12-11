@@ -1,7 +1,9 @@
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize
 from scipy.stats import poisson
 
 from football.models.dixon_coles import (
@@ -81,6 +83,20 @@ class DixonColesTests(unittest.TestCase):
         self.assertLessEqual(matrix.sum(), 1 + 1e-9)
         with self.assertRaises(ValueError):
             model.predict_matrix("A", "B", "2023-09-02")
+
+    def test_optimizer_function_budget_scales_with_parameter_count(self):
+        model = DixonColesModel()
+        with patch(
+            "football.models.dixon_coles.minimize", wraps=minimize
+        ) as optimizer:
+            model.fit(self.history, "2023-09-01")
+
+        options = optimizer.call_args.kwargs["options"]
+        parameter_count = 2 * len(model.teams) + 1
+        self.assertGreaterEqual(
+            options["maxfun"],
+            options["maxiter"] * (parameter_count + 1),
+        )
 
 
 if __name__ == "__main__":
