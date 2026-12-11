@@ -38,12 +38,17 @@ football compare --models poisson,dixon-coles,league-average --from-date 2015-08
   --summary results\comparison.csv --results results\fixtures.csv `
   --report-dir reports
 
+# Faster exploratory backtest: refit at the first fixture date of each month
+football backtest --model dixon-coles --from-date 2015-08-01 `
+  --refit-months 1 --report reports\dixon-coles.html
+
 # Predict a fixture using only matches before the requested date
 football predict --home-team Arsenal --away-team Chelsea --date 2026-12-10
 ```
 
 See [CHEATSHEET.md](CHEATSHEET.md) for all options, model settings, output
-details, and instructions for registering another model.
+details, the refit-cadence trade-off, and instructions for registering another
+model. By default, models are refit for every prediction date.
 
 The older `scripts\backtest.py` and `scripts\predict_fixture.py` entry points
 remain as compatibility wrappers. New workflows should use the `football`

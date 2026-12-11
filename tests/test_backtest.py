@@ -39,6 +39,17 @@ class WarmStartModel(FixedModel):
         self.previous_model = previous_model
 
 
+class TrackingFitModel(FixedModel):
+    def fit(self, history, as_of):
+        super().fit(history, as_of)
+        self.fit_dates = pd.to_datetime(history["match_date"]).tolist()
+        self.prediction_dates = []
+
+    def predict_matrix(self, home_team, away_team, as_of=None):
+        self.prediction_dates.append(pd.Timestamp(as_of))
+        return super().predict_matrix(home_team, away_team, as_of)
+
+
 class BacktestTests(unittest.TestCase):
     def setUp(self):
         self.matches = pd.DataFrame([
@@ -81,6 +92,49 @@ class BacktestTests(unittest.TestCase):
 
         self.assertEqual(len(models), 2)
         self.assertIs(models[1].previous_model, models[0])
+
+    def test_refit_months_reuses_fit_until_next_calendar_month(self):
+        matches = pd.DataFrame([
+            ("2024-07-20", "2024/25", "A", "B", 1, 0),
+            ("2024-08-01", "2024/25", "A", "B", 1, 0),
+            ("2024-08-15", "2024/25", "B", "A", 0, 0),
+            ("2024-09-01", "2024/25", "A", "B", 2, 1),
+            ("2024-10-01", "2024/25", "B", "A", 1, 1),
+        ], columns=[
+            "match_date", "season", "home_team", "away_team", "home_goals", "away_goals"
+        ])
+        models = []
+
+        def factory():
+            model = TrackingFitModel()
+            models.append(model)
+            return model
+
+        results = backtest(
+            factory,
+            matches,
+            from_date="2024-08-01",
+            refit_months=1,
+        )
+
+        self.assertEqual(len(results), 4)
+        self.assertEqual(len(models), 3)
+        self.assertEqual(
+            [model.as_of for model in models],
+            list(pd.to_datetime(["2024-08-01", "2024-09-01", "2024-10-01"])),
+        )
+        self.assertTrue(
+            all(date < models[0].as_of for date in models[0].fit_dates)
+        )
+        self.assertEqual(
+            models[0].prediction_dates,
+            list(pd.to_datetime(["2024-08-01", "2024-08-01"])),
+        )
+
+    def test_refit_months_must_be_a_positive_integer(self):
+        for value in (0, -1, 1.5):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                backtest(FixedModel, self.matches, refit_months=value)
 
     def test_progress_callback_reports_date_start_completion_and_skip(self):
         events = []

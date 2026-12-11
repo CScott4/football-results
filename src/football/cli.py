@@ -128,13 +128,14 @@ def _save_results(results, output_path, metadata, include_matrices=False):
     print(f"Run metadata: {metadata_path}")
 
 
-def _run_metadata(command, models, options, matches, from_date=None):
+def _run_metadata(command, models, options, matches, from_date=None, refit_months=None):
     dates = pd.to_datetime(matches["match_date"])
     return {
         "command": command,
         "models": models,
         "model_options": options,
         "from_date": from_date,
+        "refit_months": refit_months,
         "source_match_count": len(matches),
         "source_date_range": {
             "first": str(dates.min().date()),
@@ -144,7 +145,7 @@ def _run_metadata(command, models, options, matches, from_date=None):
     }
 
 
-def _run_backtest(name, options, matches, from_date):
+def _run_backtest(name, options, matches, from_date, refit_months=None):
     definition = get_model_definition(name)
     results = backtest(
         lambda: create_model(name, options),
@@ -154,6 +155,7 @@ def _run_backtest(name, options, matches, from_date):
             definition, model, match, as_of
         ),
         progress_callback=_terminal_progress(name),
+        refit_months=refit_months,
     )
     results.insert(0, "model", name)
     return results
@@ -169,11 +171,20 @@ def _command_backtest(args):
     name = args.model.strip().lower()
     options = resolve_model_options(name, _model_options(args.model_option))
     matches = _read_matches(args.database)
-    results = _run_backtest(name, options, matches, args.from_date)
+    results = _run_backtest(
+        name, options, matches, args.from_date, args.refit_months
+    )
     print(summarize(results))
 
     if args.results:
-        metadata = _run_metadata("backtest", [name], options, matches, args.from_date)
+        metadata = _run_metadata(
+            "backtest",
+            [name],
+            options,
+            matches,
+            args.from_date,
+            args.refit_months,
+        )
         metadata["metrics"] = summarize(results)
         _save_results(results, args.results, metadata, args.include_matrices)
     if args.report:
@@ -198,7 +209,9 @@ def _command_compare(args):
     summary_rows = []
     for name in names:
         options = options_by_model[name]
-        results = _run_backtest(name, options, matches, args.from_date)
+        results = _run_backtest(
+            name, options, matches, args.from_date, args.refit_months
+        )
         metrics = summarize(results)
         summary_rows.append({"model": name, **metrics})
         all_results.append(results)
@@ -211,7 +224,14 @@ def _command_compare(args):
     print(comparison.to_string(index=False))
     if args.results:
         combined_results = pd.concat(all_results, ignore_index=True)
-        metadata = _run_metadata("compare", names, options_by_model, matches, args.from_date)
+        metadata = _run_metadata(
+            "compare",
+            names,
+            options_by_model,
+            matches,
+            args.from_date,
+            args.refit_months,
+        )
         metadata["metrics"] = summary_rows
         _save_results(combined_results, args.results, metadata, args.include_matrices)
     if args.summary:
@@ -290,6 +310,11 @@ def build_parser():
     _add_model_arguments(backtest_parser)
     _add_database_argument(backtest_parser)
     backtest_parser.add_argument("--from-date", help="first prediction date to include (YYYY-MM-DD)")
+    backtest_parser.add_argument(
+        "--refit-months",
+        type=_positive_int,
+        help="reuse each fit for this many calendar months (default: refit every match date)",
+    )
     backtest_parser.add_argument("--report", help="write a recent-predictions HTML heatmap report")
     backtest_parser.add_argument("--results", help="save per-match prediction results as CSV")
     backtest_parser.add_argument(
@@ -315,6 +340,11 @@ def build_parser():
     )
     _add_database_argument(compare_parser)
     compare_parser.add_argument("--from-date", help="first prediction date to include (YYYY-MM-DD)")
+    compare_parser.add_argument(
+        "--refit-months",
+        type=_positive_int,
+        help="reuse each fit for this many calendar months across all models",
+    )
     compare_parser.add_argument("--results", help="save per-match results for all models as CSV")
     compare_parser.add_argument("--summary", help="save model metrics as a compact CSV")
     compare_parser.add_argument("--report-dir", help="write one recent-predictions HTML report per model")

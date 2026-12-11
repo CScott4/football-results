@@ -20,21 +20,29 @@ def backtest(
     prediction_options=None,
     top_n_scorelines=3,
     progress_callback=None,
+    refit_months=None,
 ):
-    """Fit a fresh model before each match date and score that day's fixtures.
+    """Fit models chronologically and score each prediction date.
 
     ``model_factory`` must return a new ``ScoreModel`` instance. Fixtures on
-    the same date are predicted from the same pre-match history. An optional
+    the same date are predicted from the same pre-match history. By default,
+    the model is refit before each prediction date. When ``refit_months`` is
+    set, one fit is shared by dates in each calendar-month interval and is
+    trained only on matches before its first prediction date. An optional
     ``prediction_options`` callback can supply model-specific prediction
     keywords for a fixture. Scores are evaluated conditional on the scoreline
     matrix's represented goal range. The full normalized matrix and the most
     likely scorelines are included in each result row. The optional
     ``progress_callback`` receives ``(completed_dates, total_dates, date,
-    status)`` before and after each prediction date. Each new model is also
-    offered the previous date's fitted model through ``warm_start_from``.
+    status)`` before and after each prediction date. Each new model is offered
+    the previous fitted model through ``warm_start_from``.
     """
     if not isinstance(top_n_scorelines, (int, np.integer)) or top_n_scorelines < 1:
         raise ValueError("top_n_scorelines must be a positive integer")
+    if refit_months is not None and (
+        not isinstance(refit_months, (int, np.integer)) or refit_months < 1
+    ):
+        raise ValueError("refit_months must be a positive integer or None")
 
     required = {
         "match_date", "season", "home_team", "away_team", "home_goals", "away_goals"
@@ -52,28 +60,51 @@ def backtest(
     prediction_dates = sorted(data["match_date"].unique())
     total_dates = len(prediction_dates)
     previous_model = None
+    model = None
+    fit_as_of = None
+    fit_period = None
     for date_index, as_of in enumerate(prediction_dates):
+        prediction_date = pd.Timestamp(as_of)
+        period = (
+            (prediction_date.year * 12 + prediction_date.month - 1) // refit_months
+            if refit_months is not None else None
+        )
+        should_refit = model is None or refit_months is None or period != fit_period
         if progress_callback:
-            progress_callback(date_index, total_dates, as_of, "fitting")
+            progress_callback(
+                date_index,
+                total_dates,
+                as_of,
+                "fitting" if should_refit else "reusing fit",
+            )
         test_matches = data.loc[data["match_date"] == as_of]
-        history = matches.loc[pd.to_datetime(matches["match_date"]) < as_of].copy()
-        if history.empty:
-            if progress_callback:
-                progress_callback(date_index + 1, total_dates, as_of, "skipped: no history")
-            continue
+        if should_refit:
+            history = matches.loc[
+                pd.to_datetime(matches["match_date"]) < as_of
+            ].copy()
+            if history.empty:
+                if progress_callback:
+                    progress_callback(
+                        date_index + 1, total_dates, as_of, "skipped: no history"
+                    )
+                continue
 
-        model = model_factory()
-        if not isinstance(model, ScoreModel):
-            raise TypeError("model_factory must return a ScoreModel")
-        if previous_model is not None:
-            model.warm_start_from(previous_model)
-        model.fit(history, as_of)
-        previous_model = model
+            model = model_factory()
+            if not isinstance(model, ScoreModel):
+                raise TypeError("model_factory must return a ScoreModel")
+            if previous_model is not None:
+                model.warm_start_from(previous_model)
+            model.fit(history, as_of)
+            previous_model = model
+            fit_as_of = as_of
+            fit_period = period
 
         for match in test_matches.itertuples(index=False):
             options = prediction_options(model, match, as_of) if prediction_options else {}
             matrix = check_matrix(
-                model.predict_matrix(match.home_team, match.away_team, as_of, **options)
+                model.predict_matrix(
+                    match.home_team, match.away_team, fit_as_of, **options
+                )
             )
             matrix_mass = float(matrix.sum())
             if not np.isfinite(matrix_mass) or matrix_mass <= 0:
