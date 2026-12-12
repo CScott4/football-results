@@ -60,15 +60,24 @@ def _add_database_argument(parser):
     parser.add_argument("--database", default="data/football.db", help="SQLite match database")
 
 
-def _add_model_arguments(parser):
-    parser.add_argument("--model", default="poisson", help="registered model name (default: poisson)")
+def _add_model_arguments(
+    parser, default_model="poisson", model_option_example="window_months=12"
+):
+    parser.add_argument(
+        "--model",
+        default=default_model,
+        help=f"registered model name (default: {default_model})",
+    )
     parser.add_argument(
         "--model-option",
         action="append",
         type=_parse_model_option,
         default=[],
         metavar="KEY=VALUE",
-        help="model setting; repeat as needed, e.g. --model-option window_months=12",
+        help=(
+            "model setting; repeat as needed, e.g. "
+            f"--model-option {model_option_example}"
+        ),
     )
 
 
@@ -244,8 +253,13 @@ def _command_compare(args):
 def _command_predict(args):
     name = args.model.strip().lower()
     definition = get_model_definition(name)
-    if (args.promoted_home or args.promoted_away) and name != "poisson":
-        raise ValueError("--promoted-home and --promoted-away are only supported by poisson")
+    if (args.promoted_home or args.promoted_away) and name not in {
+        "poisson", "iterative-poisson"
+    }:
+        raise ValueError(
+            "--promoted-home and --promoted-away are only supported by "
+            "poisson and iterative-poisson"
+        )
     as_of = pd.Timestamp(args.date)
     if pd.isna(as_of):
         raise ValueError(f"invalid prediction date: {args.date!r}")
@@ -294,6 +308,35 @@ def _command_predict(args):
         if probability > 0:
             print(f"  {home_goals}-{away_goals}: {probability:.1%}")
     print("Probabilities are normalized over the scoreline matrix (0-10 goals per team).")
+
+
+def _command_ratings(args):
+    name = args.model.strip().lower()
+    as_of = pd.Timestamp(args.date)
+    if pd.isna(as_of):
+        raise ValueError(f"invalid ratings date: {args.date!r}")
+
+    matches = _read_matches(args.database)
+    history = matches.loc[pd.to_datetime(matches["match_date"]) < as_of]
+    if history.empty:
+        raise ValueError(f"no matches before {as_of.date()} to fit the model")
+
+    model = create_model(name, resolve_model_options(name, _model_options(args.model_option)))
+    model.fit(history, as_of)
+    ratings = getattr(model, "ratings", None)
+    if not isinstance(ratings, pd.DataFrame):
+        raise ValueError(f"model {name!r} does not expose team ratings")
+
+    print(
+        f"{name} team ratings | {as_of.date()} | "
+        f"{model.window_days}-day window | {model.iterations} iterations"
+    )
+    print(
+        ratings.to_string(
+            index=False,
+            formatters={"attack": "{:.3f}".format, "defence": "{:.3f}".format},
+        )
+    )
 
 
 def build_parser():
@@ -366,6 +409,18 @@ def build_parser():
     predict_parser.add_argument("--promoted-away", action="store_true", help="apply the promotion adjustment to the away team")
     predict_parser.add_argument("--top", type=_positive_int, default=5, help="number of scorelines to display (default: 5)")
     predict_parser.set_defaults(handler=_command_predict)
+
+    ratings_parser = commands.add_parser(
+        "ratings", help="show every team's fitted attack and defence ratings"
+    )
+    _add_model_arguments(
+        ratings_parser,
+        default_model="iterative-poisson",
+        model_option_example="window_days=90",
+    )
+    ratings_parser.add_argument("--date", required=True, help="ratings date (YYYY-MM-DD)")
+    _add_database_argument(ratings_parser)
+    ratings_parser.set_defaults(handler=_command_ratings)
     return parser
 
 

@@ -4,6 +4,7 @@ from typing import Callable, Dict, Mapping, Optional
 
 from football.models.base import ScoreModel
 from football.models.dixon_coles import DixonColesModel, DEFAULT_DECAY_RATE
+from football.models.iterative_poisson import IterativePoissonModel
 from football.models.league_average import LeagueAverageModel
 from football.models.poisson import PoissonModel
 
@@ -89,6 +90,18 @@ def _league_average_factory(options):
     return LeagueAverageModel()
 
 
+def _iterative_poisson_factory(options):
+    allowed = {
+        "window_days", "max_iterations", "tolerance", "damping", "prior_matches"
+    }
+    unknown = set(options) - allowed
+    if unknown:
+        raise ValueError(
+            f"unsupported iterative-poisson options: {', '.join(sorted(unknown))}"
+        )
+    return IterativePoissonModel(**options)
+
+
 def _dixon_coles_factory(options):
     allowed = {"decay_rate"}
     unknown = set(options) - allowed
@@ -110,6 +123,19 @@ register_model(
     _poisson_factory,
     _poisson_prediction_options,
     default_options={"ridge": 0.5, "window_months": 12},
+)
+register_model(
+    "iterative-poisson",
+    "Rolling-window opponent-adjusted attack/defence ratings.",
+    _iterative_poisson_factory,
+    _poisson_prediction_options,
+    default_options={
+        "window_days": 365,
+        "max_iterations": 500,
+        "tolerance": 1e-6,
+        "damping": 0.5,
+        "prior_matches": 5,
+    },
 )
 register_model(
     "dixon-coles",

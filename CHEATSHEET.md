@@ -95,9 +95,21 @@ home/draw/away probabilities, and the most likely scorelines.
     --from-date 2015-08-01
   ```
 
+- `iterative-poisson` fits opponent-adjusted ratings over a rolling window.
+  Configure the window and iteration controls with `--model-option`, for
+  example `window_days=90`, `max_iterations=100`, or `tolerance=0`. Ratings
+  have a five-match neutral prior by default; change it with `prior_matches`.
+- `football ratings --date YYYY-MM-DD` prints every team's attack and defence
+  multipliers as of that date. It defaults to `iterative-poisson`; use
+  `--model-option window_days=120` (or another value) to change its look-back
+  period. The default window is 365 days; the output includes teams with games
+  in that window. Ratings are normalized so the geometric mean attack
+  multiplier is 1. Defence is a concession multiplier, so higher values
+  increase the opponent's expected goals.
+
 - `--season LABEL`: in `predict`, season label such as `2026/27`.
-- `--promoted-home` / `--promoted-away`: apply the Poisson promotion adjustment
-  when the fixture team is newly promoted.
+- `--promoted-home` / `--promoted-away`: apply the promotion adjustment for
+  Poisson or iterative-Poisson when the fixture team is newly promoted.
 - `--top N`: number of likely scorelines to display in `predict` (default 5).
 
 Model probabilities are normalized over the model's represented scoreline
