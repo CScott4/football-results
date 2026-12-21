@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from football.backtest import backtest
 from football import cli
 from football.models.iterative_poisson import IterativePoissonModel
 
@@ -68,6 +69,31 @@ def test_promotion_effect_is_fitted_and_applied_to_predictions():
     )
     without_promotion = model.predict_matrix("P", "A", "2026-02-01")
     assert not np.allclose(with_promotion, without_promotion)
+
+
+def test_backtest_skips_dates_when_window_has_no_matches_then_resumes():
+    history = pd.DataFrame([
+        ("1993-08-14", "1993/94", "A", "B", 1, 0),
+        ("1994-08-01", "1994/95", "A", "B", 1, 1),
+        ("1994-08-20", "1994/95", "B", "A", 0, 1),
+    ], columns=_matches().columns)
+    events = []
+
+    results = backtest(
+        lambda: IterativePoissonModel(window_days=90),
+        history,
+        progress_callback=lambda completed, total, as_of, status: events.append(
+            (pd.Timestamp(as_of), status)
+        ),
+    )
+
+    assert list(pd.to_datetime(results["match_date"])) == [
+        pd.Timestamp("1994-08-20")
+    ]
+    assert (
+        pd.Timestamp("1994-08-01"),
+        "skipped: no eligible training data",
+    ) in events
 
 
 def test_ratings_command_lists_each_team(monkeypatch, capsys):
