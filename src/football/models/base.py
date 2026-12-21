@@ -12,6 +12,10 @@ class ScoreModel(ABC):
         """Optionally use a prior date's fit to initialize this model's fit."""
         return None
 
+    def has_training_data(self, history, as_of):
+        """Whether history contains data this model can use for a fit."""
+        return not history.empty
+
     @abstractmethod
     def fit(self, history, as_of):
         """Learn from matches played before as_of.

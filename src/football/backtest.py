@@ -92,6 +92,16 @@ def backtest(
             model = model_factory()
             if not isinstance(model, ScoreModel):
                 raise TypeError("model_factory must return a ScoreModel")
+            if not model.has_training_data(history, as_of):
+                model = None
+                if progress_callback:
+                    progress_callback(
+                        date_index + 1,
+                        total_dates,
+                        as_of,
+                        "skipped: no eligible training data",
+                    )
+                continue
             if previous_model is not None:
                 model.warm_start_from(previous_model)
             model.fit(history, as_of)

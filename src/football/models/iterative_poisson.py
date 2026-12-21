@@ -64,6 +64,13 @@ class IterativePoissonModel(ScoreModel):
     def knows_team(self, team):
         return team in self.index
 
+    def has_training_data(self, history, as_of):
+        if history.empty:
+            return False
+        dates = pd.to_datetime(history["match_date"])
+        cutoff = pd.Timestamp(as_of) - pd.Timedelta(days=self.window_days)
+        return bool(((dates < pd.Timestamp(as_of)) & (dates >= cutoff)).any())
+
     @staticmethod
     def _normalize(attack, defence):
         scale = np.exp(np.mean(np.log(attack)))
